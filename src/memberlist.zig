@@ -14,6 +14,7 @@ pub const fifo = @import("fifo.zig");
 pub const stream = @import("stream.zig");
 pub const core = @import("core.zig");
 pub const Memberlist = core.Memberlist;
+pub const driver = @import("driver.zig");
 pub const Address = @import("address.zig").Address;
 
 test {
@@ -29,6 +30,7 @@ test {
     _ = fifo;
     _ = stream;
     _ = core;
+    _ = driver;
     _ = @import("simulation_test.zig");
     _ = @import("fuzz_test.zig");
     _ = @import("address.zig");
