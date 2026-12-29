@@ -9,6 +9,8 @@ pub const security = @import("security.zig");
 pub const packet = @import("packet.zig");
 pub const timing = @import("timing.zig");
 pub const broadcast_queue = @import("broadcast_queue.zig");
+pub const members = @import("members.zig");
+pub const fifo = @import("fifo.zig");
 pub const Address = @import("address.zig").Address;
 
 test {
@@ -20,5 +22,7 @@ test {
     _ = packet;
     _ = timing;
     _ = broadcast_queue;
+    _ = members;
+    _ = fifo;
     _ = @import("address.zig");
 }
