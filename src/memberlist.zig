@@ -2,7 +2,9 @@
 //! Lifeguard extensions, wire-compatible with the Go implementation.
 
 pub const constants = @import("constants.zig");
+pub const msgpack = @import("msgpack.zig");
 
 test {
     _ = constants;
+    _ = msgpack;
 }
