@@ -425,7 +425,7 @@ fn core_node(gpa: std.mem.Allocator, secret_key: ?[]const u8) !*core.Memberlist 
         .members_max = 16,
         .streams_max = 2,
         .broadcasts_max = 32,
-        .events_max = 16,
+        .events_max = 24,
         .packets_max = 16,
         .forwards_max = 4,
         .user_state_size_max = 256,

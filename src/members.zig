@@ -124,11 +124,27 @@ pub const Suspicion = struct {
     }
 };
 
+/// What the application has been told about a member. Membership events are derived from
+/// this and the member's current state when the application polls, instead of being queued
+/// one by one: changes to one member collapse, and none can be lost.
+pub const Notify = struct {
+    /// The application was told the member joined, and has not been told it left.
+    told: bool = false,
+    /// The slot is in the core's notification queue.
+    queued: bool = false,
+    /// The metadata changed since the application was last told.
+    update: bool = false,
+    /// The member departed (dead or left) while the application believed it present. Kept
+    /// even if the member is back, so the application sees the departure and then the rejoin.
+    departed: ?NodeState = null,
+};
+
 pub const Record = struct {
     view: Member = .{},
     state_change_ns: u64 = 0,
     suspicion: Suspicion = .{},
     generation: u32 = 0,
+    notify: Notify = .{},
 
     pub fn name(member: *const Record) []const u8 {
         return member.view.name();
@@ -197,6 +213,11 @@ pub const Members = struct {
             const member = &members.slots[slot];
             assert(members.by_name.get(member.name()).? == slot);
             assert(!member.suspicion.active or member.view.state == .suspect);
+            const notify = member.notify;
+            if (notify.departed != null) assert(notify.told and notify.queued);
+            if (notify.update) assert(notify.queued);
+            const present = member.view.state == .alive or member.view.state == .suspect;
+            if (notify.told and !present) assert(notify.queued);
         }
     }
 
@@ -235,7 +256,8 @@ pub const Members = struct {
     }
 
     /// Removes dead and left members whose state has not changed for `retain_ns`, then
-    /// shuffles the probe order (Go's `resetNodes`). Returns how many were removed.
+    /// shuffles the probe order (Go's `resetNodes`). Returns how many were removed. A member
+    /// whose departure the application has not been told yet stays until it has.
     pub fn reap(members: *Members, now_ns: u64, retain_ns: u64, random: std.Random) u32 {
         var index: u32 = 0;
         var reaped: u32 = 0;
@@ -243,7 +265,8 @@ pub const Members = struct {
             const slot = members.order[index];
             const member = &members.slots[slot];
             const expired = member.view.state.dead_or_left() and
-                now_ns -| member.state_change_ns > retain_ns;
+                now_ns -| member.state_change_ns > retain_ns and
+                !member.notify.told and !member.notify.queued;
             if (!expired) {
                 index += 1;
                 continue;

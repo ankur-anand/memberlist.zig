@@ -46,6 +46,22 @@ test "simulation: join converges" {
     for (simulator.logs) |log| try testing.expectEqual(@as(u32, 8), log.joined);
 }
 
+test "simulation: no membership event is lost when the event queue is small" {
+    // One push/pull can report far more members than the event queue holds. The simulator
+    // checks after every step that each application's view, built only from events, matches
+    // its core's member table.
+    var options = template();
+    options.events_max = 32;
+    const simulator = try cluster(40, options, 1);
+    defer simulator.deinit();
+    simulator.run_for(10 * s);
+    try testing.expect(simulator.converged(.dead));
+    simulator.crash(39);
+    simulator.run_for(60 * s);
+    try testing.expect(simulator.converged(.dead));
+    for (simulator.nodes) |node| try testing.expectEqual(@as(u64, 0), node.counters.events_dropped);
+}
+
 test "simulation: crashed node is detected and declared dead" {
     const simulator = try cluster(6, template(), 2);
     defer simulator.deinit();

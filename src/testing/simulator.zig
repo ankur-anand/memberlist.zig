@@ -102,6 +102,9 @@ pub const Simulator = struct {
     false_deaths: u32 = 0,
     /// False deaths by subject.
     false_deaths_of: []u32,
+    /// What each node's application believes, built only from the events it received:
+    /// `believed[observer * n + subject]` is true between `member_joined` and `member_left`.
+    believed: []bool,
     pending: std.ArrayList(Pending) = .empty,
     connections: std.ArrayList(Connection) = .empty,
     packets_delivered: u64 = 0,
@@ -121,6 +124,7 @@ pub const Simulator = struct {
             .loss_out_ppm = try gpa.alloc(u32, options.node_count),
             .seen = try gpa.alloc(Seen, @as(usize, options.node_count) * options.node_count),
             .false_deaths_of = try gpa.alloc(u32, options.node_count),
+            .believed = try gpa.alloc(bool, @as(usize, options.node_count) * options.node_count),
         };
         @memset(simulator.logs, .{});
         @memset(simulator.down, false);
@@ -129,6 +133,7 @@ pub const Simulator = struct {
         @memset(simulator.loss_out_ppm, 0);
         @memset(simulator.seen, .{});
         @memset(simulator.false_deaths_of, 0);
+        @memset(simulator.believed, false);
         for (simulator.nodes, 0..) |*node, index| {
             var node_options = options.template;
             const node_name = std.fmt.bufPrint(&simulator.names[index], "node-{d}", .{index}) catch unreachable;
@@ -162,6 +167,7 @@ pub const Simulator = struct {
         gpa.free(simulator.udp_in_blocked);
         gpa.free(simulator.loss_out_ppm);
         gpa.free(simulator.seen);
+        gpa.free(simulator.believed);
         gpa.free(simulator.false_deaths_of);
         gpa.destroy(simulator);
     }
@@ -265,6 +271,8 @@ pub const Simulator = struct {
             const deadline = node.next_deadline() orelse continue;
             if (deadline <= simulator.now_ns) node.tick(simulator.now_ns);
         }
+        // Deliver what the ticks produced, so the application's view is current when checked.
+        simulator.drain_all();
         if (simulator.options.check_invariants) simulator.check();
     }
 
@@ -412,9 +420,20 @@ pub const Simulator = struct {
     fn record(simulator: *Simulator, index: u32, event: core.Event) void {
         const log = &simulator.logs[index];
         switch (event) {
-            .member_joined => log.joined += 1,
+            .member_joined => |node| {
+                log.joined += 1;
+                // Joined twice without a left in between is a protocol bug.
+                if (simulator.believed_of(index, node.name())) |believed| {
+                    assert(!believed.*);
+                    believed.* = true;
+                }
+            },
             .member_left => |node| {
                 log.left += 1;
+                if (simulator.believed_of(index, node.name())) |believed| {
+                    assert(believed.*);
+                    believed.* = false;
+                }
                 if (node.state == .dead) {
                     if (simulator.index_of(node.name())) |subject| {
                         if (!simulator.down[subject]) {
@@ -424,7 +443,10 @@ pub const Simulator = struct {
                     }
                 }
             },
-            .member_updated => log.updated += 1,
+            .member_updated => |node| {
+                log.updated += 1;
+                if (simulator.believed_of(index, node.name())) |believed| assert(believed.*);
+            },
             .member_conflict => log.conflicts += 1,
             .user_message => |message| {
                 log.user_messages += 1;
@@ -443,6 +465,16 @@ pub const Simulator = struct {
             .update_completed => log.updates_completed += 1,
             .reliable_send_failed => log.reliable_failures += 1,
         }
+    }
+
+    /// Asserts that each application's view, built from events, matches its core.
+    pub fn check_app_views(simulator: *Simulator) void {
+        Checks.app_views(simulator);
+    }
+
+    fn believed_of(simulator: *Simulator, observer: u32, subject_name: []const u8) ?*bool {
+        const subject = simulator.index_of(subject_name) orelse return null;
+        return &simulator.believed[@as(usize, observer) * simulator.nodes.len + subject];
     }
 
     fn check(simulator: *Simulator) void {
@@ -479,6 +511,7 @@ pub const Simulator = struct {
             if (connection.b == index) connection.b_open = false;
         }
         @memset(simulator.seen[@as(usize, index) * simulator.nodes.len ..][0..simulator.nodes.len], .{});
+        @memset(simulator.believed[@as(usize, index) * simulator.nodes.len ..][0..simulator.nodes.len], false);
         simulator.down[index] = false;
         node.start(simulator.now_ns);
         node.join(&.{address_of(via)}, simulator.now_ns) catch unreachable;
@@ -526,6 +559,27 @@ const Checks = struct {
                     std.debug.assert(member.view.incarnation >= seen.incarnation);
                 }
                 seen.* = .{ .generation = member.generation, .incarnation = member.view.incarnation };
+            }
+        }
+        app_views(simulator);
+    }
+
+    /// Every event has been delivered, so each application's view must equal its core's
+    /// member table: exactly the members that are alive or suspect. A lost or duplicated
+    /// membership event breaks this.
+    fn app_views(simulator: *Simulator) void {
+        const n = simulator.nodes.len;
+        for (simulator.nodes, 0..) |node, observer| {
+            for (0..n) |subject| {
+                const present = if (node.find_member(simulator.name(@intCast(subject)))) |view|
+                    view.state == .alive or view.state == .suspect
+                else
+                    false;
+                if (simulator.believed[observer * n + subject] != present) {
+                    std.debug.panic("node-{d}'s application believes node-{d} present={}, its core says {}", .{
+                        observer, subject, simulator.believed[observer * n + subject], present,
+                    });
+                }
             }
         }
     }

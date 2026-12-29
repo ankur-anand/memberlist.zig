@@ -355,6 +355,10 @@ pub const Memberlist = struct {
 
     events: fifo.Fifo(EventRecord),
     event_payloads: fifo.ByteRing,
+    /// Member slots with membership news for the application, each at most once.
+    notify_queue: fifo.Fifo(u32),
+    /// The member a membership event points at, until the next call into the core.
+    notify_view: Member = .{},
 
     local_state: []u8,
     local_state_size: u32 = 0,
@@ -418,6 +422,7 @@ pub const Memberlist = struct {
             .scratch = undefined,
             .events = undefined,
             .event_payloads = undefined,
+            .notify_queue = undefined,
             .local_state = &.{},
         };
         @memcpy(self.name_buffer[0..options.name.len], options.name);
@@ -495,6 +500,8 @@ pub const Memberlist = struct {
         errdefer self.events.deinit(gpa);
         self.event_payloads = try fifo.ByteRing.init(gpa, event_payload_size);
         errdefer self.event_payloads.deinit(gpa);
+        self.notify_queue = try fifo.Fifo(u32).init(gpa, options.members_max);
+        errdefer self.notify_queue.deinit(gpa);
         self.local_state = try gpa.alloc(u8, options.user_state_size_max);
     }
 
@@ -515,6 +522,7 @@ pub const Memberlist = struct {
         gpa.destroy(self.scratch);
         self.events.deinit(gpa);
         self.event_payloads.deinit(gpa);
+        self.notify_queue.deinit(gpa);
         gpa.free(self.local_state);
         self.* = undefined;
     }
@@ -535,6 +543,8 @@ pub const Memberlist = struct {
         {
             return error.OptionsInvalid;
         }
+        // Completions always fit, with room left for user messages and remote state.
+        if (options.events_max < events_reserved(options) + 1) return error.OptionsInvalid;
         if (options.suspicion_mult < 2 or
             options.suspicion_mult > constants.suspicion_confirmations_max)
         {
@@ -551,6 +561,12 @@ pub const Memberlist = struct {
             return error.OptionsInvalid;
         }
         if (options.secret_key) |key| _ = try security.Key.init(key);
+    }
+
+    /// Event queue entries kept for completions, whose number is bounded by the requests that
+    /// can be in flight: user pings, a join, a leave, an update, and a reliable send per stream.
+    fn events_reserved(options: Options) u32 {
+        return pings_max + 3 + options.streams_max;
     }
 
     fn derived_stream_buffer_size(options: Options) u32 {
@@ -859,6 +875,18 @@ pub const Memberlist = struct {
             assert(self.probe.nacks <= self.probe.expected_nacks);
         }
         assert(self.stream_commands.count <= self.stream_commands.items.len);
+
+        // Exactly the queued members are in the notification queue, each once.
+        var queued: u32 = 0;
+        for (self.members.order[0..self.members.order_count]) |slot| {
+            if (self.members.at(slot).notify.queued) queued += 1;
+        }
+        assert(queued == self.notify_queue.count);
+        var index: u32 = 0;
+        while (index < self.notify_queue.count) : (index += 1) {
+            const slot = self.notify_queue.items[(self.notify_queue.head + index) % self.notify_queue.items.len];
+            assert(self.members.at(slot).notify.queued);
+        }
     }
 
     pub fn poll_packet(self: *Memberlist) ?OutPacket {
@@ -873,7 +901,23 @@ pub const Memberlist = struct {
         return command.*;
     }
 
+    /// The next event. Membership events come first: they are derived from what the
+    /// application was last told about each member, so none is ever lost, and several changes
+    /// to one member arrive as the fewest events that bring the application up to date.
     pub fn poll_event(self: *Memberlist) ?Event {
+        if (self.poll_member_event()) |event| return event;
+        return self.poll_queued_event();
+    }
+
+    /// Whether membership news is waiting. It may yield no event: changes can cancel out.
+    pub fn member_events_pending(self: *const Memberlist) bool {
+        return self.notify_queue.count > 0;
+    }
+
+    /// The next event other than membership: completions, user messages, remote state,
+    /// conflicts. A runtime that holds membership events back while its consumer is slow
+    /// still takes these, so completions are never stuck behind membership news.
+    pub fn poll_queued_event(self: *Memberlist) ?Event {
         const record = self.events.pop() orelse return null;
         var payload: []const u8 = "";
         if (record.payload_size > 0) {
@@ -1204,9 +1248,9 @@ pub const Memberlist = struct {
         }
 
         if (old_state == .dead or old_state == .left) {
-            self.emit_member(.member_joined, &member_.view);
+            self.notify_member(.joined, member_);
         } else if (meta_changed and !(is_local and !options.bootstrap)) {
-            self.emit_member(.member_updated, &member_.view);
+            self.notify_member(.updated, member_);
         }
     }
 
@@ -1362,7 +1406,7 @@ pub const Memberlist = struct {
         // A node declaring itself dead has left gracefully.
         member_.view.state = if (std.mem.eql(u8, dead.node, dead.from)) .left else .dead;
         member_.state_change_ns = now;
-        self.emit_member(.member_left, &member_.view);
+        self.notify_member(.left, member_);
     }
 
     fn broadcast_accusation(self: *Memberlist, comptime T: type, message: T, notify: Notify) void {
@@ -2165,37 +2209,106 @@ pub const Memberlist = struct {
     // ---------------------------------------------------------------------------------------
     // Events.
 
-    fn event_push(self: *Memberlist) ?*EventRecord {
-        const record = self.events.push() orelse {
-            self.counters.events_dropped += 1;
-            return null;
+    /// Whether an event of this kind may be dropped: user messages, remote state and
+    /// conflicts only use the part of the queue not reserved for completions.
+    fn event_optional(kind: EventKind) bool {
+        return switch (kind) {
+            .user_message, .remote_state, .member_conflict => true,
+            else => false,
         };
-        return record;
     }
 
-    fn emit_member(self: *Memberlist, kind: EventKind, view: *const Member) void {
-        const record = self.event_push() orelse return;
-        record.* = .{ .kind = kind, .node = view.* };
+    fn event_room(self: *const Memberlist, kind: EventKind) bool {
+        const limit = if (event_optional(kind))
+            self.events.items.len - events_reserved(self.options)
+        else
+            self.events.items.len;
+        return self.events.count < limit;
+    }
+
+    fn event_push(self: *Memberlist, kind: EventKind) ?*EventRecord {
+        if (!self.event_room(kind)) {
+            self.counters.events_dropped += 1;
+            return null;
+        }
+        return self.events.push().?;
+    }
+
+    /// Records membership news about a member. The event itself is derived when polled.
+    fn notify_member(self: *Memberlist, kind: enum { joined, updated, left }, member_: *Record) void {
+        const notify = &member_.notify;
+        switch (kind) {
+            .joined => {},
+            .updated => notify.update = true,
+            .left => if (notify.told) {
+                notify.departed = member_.view.state;
+            },
+        }
+        if (notify.queued) return;
+        notify.queued = true;
+        const slot: u32 = @intCast(member_ - self.members.slots.ptr);
+        // Each slot is queued at most once, and the queue holds every slot.
+        self.notify_queue.push().?.* = slot;
+    }
+
+    /// The next membership event, derived from the notification queue.
+    pub fn poll_member_event(self: *Memberlist) ?Event {
+        while (self.notify_queue.peek()) |head| {
+            const member_ = self.members.at(head.*);
+            const notify = &member_.notify;
+            assert(notify.queued);
+            const present = member_.view.state == .alive or member_.view.state == .suspect;
+            self.notify_view = member_.view;
+            var kind: ?EventKind = null;
+            if (notify.told) {
+                const departed = notify.departed orelse if (present) null else member_.view.state;
+                if (departed) |state| {
+                    self.notify_view.state = state;
+                    notify.* = .{ .queued = true };
+                    kind = .member_left;
+                } else if (notify.update) {
+                    notify.update = false;
+                    kind = .member_updated;
+                }
+            } else if (present) {
+                notify.* = .{ .queued = true, .told = true };
+                kind = .member_joined;
+            }
+            // A member that departed and came back still owes the application its rejoin.
+            const owed = present and !notify.told;
+            if (!owed) {
+                _ = self.notify_queue.pop();
+                notify.queued = false;
+            }
+            const event_kind = kind orelse continue;
+            return switch (event_kind) {
+                .member_joined => .{ .member_joined = &self.notify_view },
+                .member_left => .{ .member_left = &self.notify_view },
+                .member_updated => .{ .member_updated = &self.notify_view },
+                else => unreachable,
+            };
+        }
+        return null;
     }
 
     fn emit_conflict(self: *Memberlist, existing: *const Member, other: Address) void {
-        const record = self.event_push() orelse return;
+        const record = self.event_push(.member_conflict) orelse return;
         record.* = .{ .kind = .member_conflict, .node = existing.*, .address = other };
     }
 
     fn emit_simple(self: *Memberlist, kind: EventKind, value: u64, count_a: u32, count_b: u32) void {
-        const record = self.event_push() orelse return;
+        const record = self.event_push(kind) orelse return;
         record.* = .{ .kind = kind, .value = value, .count_a = count_a, .count_b = count_b };
     }
 
     fn emit_simple_address(self: *Memberlist, kind: EventKind, address: Address) void {
-        const record = self.event_push() orelse return;
+        const record = self.event_push(kind) orelse return;
         record.* = .{ .kind = kind, .address = address };
     }
 
     /// Copies `payload` into the event payload ring. Returns null when either queue is full.
     fn emit_payload(self: *Memberlist, kind: EventKind, payload: []const u8, flag: bool) ?*EventRecord {
-        if (self.events.full()) {
+        if (!self.event_room(kind)) {
             self.counters.events_dropped += 1;
             return null;
         }

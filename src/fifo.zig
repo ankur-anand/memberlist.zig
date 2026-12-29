@@ -38,6 +38,12 @@ pub fn Fifo(comptime T: type) type {
             return &fifo.items[index];
         }
 
+        /// The head item, without removing it.
+        pub fn peek(fifo: *const Self) ?*T {
+            if (fifo.count == 0) return null;
+            return &fifo.items[fifo.head];
+        }
+
         /// Removes the head item. The pointer stays valid until the next `push`.
         pub fn pop(fifo: *Self) ?*T {
             if (fifo.count == 0) return null;
