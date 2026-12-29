@@ -280,10 +280,9 @@ fn chaos(seed: u64) !void {
         if (simulator.down[index]) simulator.restart(@intCast(index), 0);
     }
     simulator.run_for(5 * s);
-    // Rejoin one node at a time: a burst beyond `streams_max` is refused by design.
+    // Every node rejoins at once: joins beyond the seed's inbound slots wait in the backlog.
     for (1..node_count) |index| {
         simulator.nodes[index].join(&.{Simulator.address_of(0)}, simulator.now_ns) catch {};
-        simulator.run_for(s / 5);
     }
     simulator.run_for(60 * s);
     if (!simulator.converged(.dead)) {

@@ -222,13 +222,13 @@ pub const Simulator = struct {
         simulator.drain_all();
     }
 
-    /// Every node but the first joins the first, a few milliseconds apart: a simultaneous burst
-    /// beyond the seed's `streams_max` would be refused, by design.
+    /// Every node but the first joins the first, all at once. Joins beyond the seed's inbound
+    /// slots wait in the listen backlog.
     pub fn join_all(simulator: *Simulator) void {
         for (simulator.nodes[1..]) |node| {
             node.join(&.{address_of(0)}, simulator.now_ns) catch unreachable;
-            simulator.run_for(10 * std.time.ns_per_ms);
         }
+        simulator.drain_all();
     }
 
     pub fn run_for(simulator: *Simulator, duration_ns: u64) void {
@@ -308,6 +308,10 @@ pub const Simulator = struct {
                     connection.b_id = id;
                     connection.b_open = true;
                     if (connection.a_close_deferred) simulator.close_side(pending.connection, .a);
+                } else if (simulator.reachable(connection.a, connection.b) and !connection.a_close_deferred) {
+                    // No free inbound slot: the connection waits in the listen backlog, as with
+                    // the runtime, which accepts only while the core has a slot free.
+                    simulator.schedule(backlog_retry_ns, pending_without_bytes(pending));
                 } else {
                     connection.refused = true;
                     if (connection.a_open) {
@@ -321,6 +325,11 @@ pub const Simulator = struct {
                 switch (pending.side) {
                     .b => if (connection.b_open) {
                         simulator.nodes[connection.b].stream_receive(connection.b_id.?, pending.bytes, now);
+                    } else if (connection.b_id == null and !connection.refused) {
+                        // Not accepted yet: the bytes wait in the socket buffer.
+                        var retry = pending;
+                        retry.bytes = simulator.gpa.dupe(u8, pending.bytes) catch @panic("out of memory");
+                        simulator.schedule(backlog_retry_ns, retry);
                     },
                     .a => if (connection.a_open) {
                         simulator.nodes[connection.a].stream_receive(connection.a_id, pending.bytes, now);
@@ -394,6 +403,14 @@ pub const Simulator = struct {
                 simulator.close_side(found.connection, found.side);
             },
         }
+    }
+
+    /// How often a backlogged connection retries being accepted.
+    const backlog_retry_ns = std.time.ns_per_ms;
+
+    fn pending_without_bytes(pending: Pending) Pending {
+        assert(pending.bytes.len == 0);
+        return pending;
     }
 
     fn close_side(simulator: *Simulator, connection: u32, side: Side) void {
