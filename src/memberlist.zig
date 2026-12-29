@@ -12,6 +12,8 @@ pub const broadcast_queue = @import("broadcast_queue.zig");
 pub const members = @import("members.zig");
 pub const fifo = @import("fifo.zig");
 pub const stream = @import("stream.zig");
+pub const core = @import("core.zig");
+pub const Memberlist = core.Memberlist;
 pub const Address = @import("address.zig").Address;
 
 test {
@@ -26,5 +28,6 @@ test {
     _ = members;
     _ = fifo;
     _ = stream;
+    _ = core;
     _ = @import("address.zig");
 }
