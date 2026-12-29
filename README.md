@@ -15,9 +15,18 @@ membership with Lifeguard. It is wire-compatible with the Go library and has no 
   - assertions and comptime checks on how limits relate to each other;
   - explicitly sized integers;
   - no recursion: packet layers decode in a fixed order, and msgpack skipping is iterative.
-- **`std.Io` driver** (`src/driver.zig`). One task owns the core. Background tasks only move
-  bytes (UDP receive, TCP accept, per-connection reader and writer, ticker) through one bounded
-  queue.
+- **Threaded runtime** (`src/node.zig`). `Node` runs the core on real sockets through
+  `std.Io`:
+  - one core task owns the core, and sleeps until an input arrives or its next timer is due;
+  - other tasks only move bytes: a UDP receiver, a TCP acceptor, and a reader and writer per
+    open stream;
+  - every `Node` method is safe to call from any thread, and calls that wait on the protocol
+    (`join`, `leave`, `ping`) are bounded by timeouts;
+  - the core task never waits on another task, so the runtime cannot deadlock.
+- **No lost membership events.** Membership events are derived from what the application was
+  last told about each member, not queued one by one. Several changes to one member arrive
+  as the fewest events that bring the application up to date, and a slow consumer delays
+  only its own events, never the protocol.
 
 ## Wire compatibility
 
@@ -28,17 +37,25 @@ Checked byte for byte against vectors generated from Go:
 - LZW compression;
 - AES-GCM (versions 0 and 1) and labels.
 
-The vector generator is in `tools/govectors`. The test suite includes interop runs against real
-Go nodes: join both ways, gossip, probes, encryption with a label, leave, and crash detection
-both ways.
+The vector generator is in `tools/govectors`. Live interop with real Go nodes, run by hand with
+`tools/interop` and not yet part of `zig build test`, covers joins both ways, gossip, probes,
+encryption with a label, leave, and crash detection both ways.
 
 ## Differences from Go
 
 - **24-byte (AES-192) keys are rejected**, because Zig std has no AES-192-GCM.
 - **Messages in a packet are handled in order, inline.** Go hands some of them to another
   goroutine.
-- **Inbound streams beyond `streams_max` are refused**, so join bursts must be retried. The
-  join reports `join_completed{contacted = 0}`.
+- **Stream slots are split into inbound and outbound** (`streams_inbound_max`, half by
+  default). The runtime accepts only while an inbound slot is free, so a burst of joins waits
+  in the kernel's listen backlog instead of failing, and can't take the slots this node needs
+  for its own probes and push/pulls.
+- **Events are pulled, not delivered by callback.** Go calls its delegates on its own
+  goroutines, and a slow delegate slows memberlist. Here the application reads `next_event()`
+  on its own thread. When it falls behind, user messages are dropped and counted
+  (`Stats.events_dropped`); membership changes are never dropped.
+- **A dead member stays in the table until the application has been told it left.** Go
+  forgets members on a timer whether or not anyone was notified.
 - **Not yet implemented:**
   - CIDR allow-lists;
   - the merge delegate (use `alive_filter` for admission);
@@ -50,8 +67,42 @@ both ways.
 
 ## Usage
 
+```zig
+const memberlist = @import("memberlist");
+
+var node: memberlist.Node = undefined;
+try node.init(io, gpa, .{
+    .bind = try .parse("10.0.0.5:7946"),
+    .memberlist = .{ .name = "cache-1", .advertise = .{}, .seed = seed, .meta = "zone=a" },
+});
+defer node.deinit();
+try node.start();                           // returns at once
+_ = try node.join(&.{try .parse("10.0.0.4:7946")});
+
+// From any thread:
+try node.update_meta("zone=a,load=0.7");
+try node.broadcast("invalidate:user:42");
+var buffer: [256]memberlist.Member = undefined;
+const members = try node.members(&buffer);
+
+// On the application's own thread, until the node stops:
+while (try node.next_event()) |event| switch (event) {
+    .member_joined => |member| ring.put(member.name(), member.address),
+    .member_left => |member| ring.remove(member.name()),
+    else => {},
+};
+
+try node.leave(5_000);                      // waits until the leave has been gossiped
+node.stop();                                // next_event returns null; then deinit
+```
+
+`seed` must come from a secure source (`io.randomSecure`). To embed the protocol in your own
+event loop instead, use `memberlist.core.Memberlist` directly.
+
 ```sh
-zig build test               # unit, golden-vector, fuzz, simulation and loopback tests
+zig build test               # unit, golden-vector, fuzz, simulation and runtime tests
+zig build test -Dtest-filter=lifeguard                                          # matching tests only
+zig build test -Dtsan        # ThreadSanitizer (Linux; it crashes on macOS with Zig 0.16)
 zig build test -Doptimize=ReleaseSafe -Dfuzz-iterations=200000 -Dfuzz-seed=7   # fuzz soak
 zig build test -Doptimize=ReleaseSafe -Dchaos-seeds=200                         # chaos soak
 zig build                    # zig-out/bin/memberlist-node
@@ -67,7 +118,8 @@ To check interop, start a Go node from `tools/interop` (`go run . -name go-a -bi
 | File | Purpose |
 | --- | --- |
 | `core.zig` | Membership state machine: probe, suspicion, gossip, push/pull |
-| `driver.zig` | `std.Io` UDP/TCP driver |
+| `node.zig` | Threaded runtime: `Node`, on `std.Io` UDP and TCP |
+| `node_test.zig` | Runtime tests over loopback: many callers, slow consumer, shutdown, join burst |
 | `members.zig` | Member table, suspicion timers, random sampling |
 | `broadcast_queue.zig` | Transmit-limited broadcast queue |
 | `packet.zig`, `stream.zig` | Packet and stream framing (label, encryption, CRC, compression) |
