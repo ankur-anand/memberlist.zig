@@ -1,3 +1,10 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Ported from Go's compress/lzw. Use of this source code is governed by a BSD-style
+// license that can be found in LICENSES/BSD-3-Clause-Go.txt.
+
 //! LZW compression compatible with Go's `compress/lzw` in LSB order with 8-bit literals, which
 //! is the only compression memberlist uses on the wire. Ported from Go's reader.go/writer.go.
 //!

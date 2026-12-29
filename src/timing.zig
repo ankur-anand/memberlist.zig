@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! The protocol's scaling formulas (util.go, suspicion.go, awareness.go), as pure functions of
 //! integers. Durations are nanoseconds.
 //!

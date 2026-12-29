@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! AES-GCM payload encryption compatible with HashiCorp memberlist (security.go), and the
 //! keyring of installed keys.
 //!

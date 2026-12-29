@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 //! A port of HashiCorp memberlist: SWIM gossip membership and failure detection, with
 //! Lifeguard extensions, wire-compatible with the Go implementation.
 

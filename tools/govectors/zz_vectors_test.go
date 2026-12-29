@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 package memberlist
 
 import (

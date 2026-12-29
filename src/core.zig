@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! The memberlist state machine: SWIM membership, failure detection and dissemination, with
 //! Lifeguard, as a Sans-I/O core.
 //!

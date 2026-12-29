@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 //! Fuzz tests for everything that reads bytes from the network.
 //!
 //! Two drivers share each target:

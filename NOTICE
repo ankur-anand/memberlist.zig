@@ -1,0 +1,30 @@
+memberlist.zig
+Copyright The memberlist.zig Authors
+
+This project is a Zig port of HashiCorp memberlist and is licensed under the
+Mozilla Public License, version 2.0 (see LICENSE), except where a file states
+otherwise.
+
+-------------------------------------------------------------------------------
+
+hashicorp/memberlist
+https://github.com/hashicorp/memberlist
+Copyright IBM Corp. 2013, 2026
+Licensed under the Mozilla Public License, version 2.0.
+
+Much of this project is ported from hashicorp/memberlist (as of commit
+5cd2c4b0fb09caea5de03aae1adb9c36374ef3e0): the protocol state machine, wire
+messages, packet and stream framing, timing formulas, broadcast queue, and the
+test tables used to check them. Files containing ported code say so in their
+headers. The golden test vectors in src/testing/go_vectors.txt were produced by
+running hashicorp/memberlist (see tools/govectors).
+
+-------------------------------------------------------------------------------
+
+The Go Programming Language: compress/lzw
+https://go.dev
+Copyright 2011 The Go Authors. All rights reserved.
+Licensed under a BSD-style license (see LICENSES/BSD-3-Clause-Go.txt).
+
+src/lzw.zig is a port of Go's compress/lzw package and remains under the
+BSD-3-Clause license, with the Go Authors' copyright notice retained.

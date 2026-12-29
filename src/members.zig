@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! The member table: a fixed pool of member records, a name index, and the probe order list
 //! (Go's `m.nodes`), all allocated once at startup.
 //!

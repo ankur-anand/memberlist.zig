@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 //! The subset of MessagePack that HashiCorp memberlist puts on the wire, encoded the way
 //! `github.com/hashicorp/go-msgpack/v2` does with its default `MsgpackHandle`:
 //!

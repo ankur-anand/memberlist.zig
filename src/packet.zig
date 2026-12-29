@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! The packet (UDP) framing layers, outermost first:
 //!
 //!     [label header]? [encryption]? [crc header]? [compress]? [compound]? message...

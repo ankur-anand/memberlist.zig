@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! Stream (TCP) message framing, compatible with memberlist's net.go.
 //!
 //! A stream carries one message each way. The initiator first writes a label header if a label

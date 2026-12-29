@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 //! A memberlist node over real sockets.
 //!
 //!     memberlist-node --name a --bind 127.0.0.1:7946 [--join 127.0.0.1:7947]

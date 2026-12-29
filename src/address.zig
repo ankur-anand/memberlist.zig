@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 //! A peer address: an IPv4 or IPv6 address and a port, stored inline (no allocation).
 
 const std = @import("std");

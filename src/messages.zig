@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! Protocol message bodies, encoded and decoded exactly as HashiCorp memberlist does.
 //!
 //! Each struct mirrors a Go struct field for field. Encoding emits keys in sorted order and

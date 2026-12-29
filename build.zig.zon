@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 .{
     .name = .memberlist,
     .version = "0.0.0",
@@ -6,6 +9,9 @@
     .dependencies = .{},
     .paths = .{
         "examples",
+        "LICENSE",
+        "LICENSES",
+        "NOTICE",
         "build.zig",
         "build.zig.zon",
         "src",

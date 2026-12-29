@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! Go's `TransmitLimitedQueue` over a fixed pool: broadcasts waiting to be piggybacked onto
 //! gossip, each retransmitted `retransmit_mult * ceil(log10(n + 1))` times.
 //!

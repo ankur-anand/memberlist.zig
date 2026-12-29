@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 // A HashiCorp memberlist node for interoperability tests against the Zig port.
 //
 //	go run . -name go-a -bind 127.0.0.1:7001 [-join 127.0.0.1:7002] [-key HEX] [-label L]

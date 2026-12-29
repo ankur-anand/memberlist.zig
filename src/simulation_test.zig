@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 //! Cluster scenarios run in the deterministic simulator.
 
 const std = @import("std");

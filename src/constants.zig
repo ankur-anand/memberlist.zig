@@ -1,3 +1,7 @@
+// Copyright The memberlist.zig Authors
+// Portions ported from hashicorp/memberlist: Copyright IBM Corp. 2013, 2026
+// SPDX-License-Identifier: MPL-2.0
+
 //! Protocol constants (fixed by HashiCorp memberlist's wire format) and compile-time limits
 //! (fixed by this implementation so that all memory can be allocated at startup).
 //!

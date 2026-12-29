@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 //! A `std.Io` driver: real UDP and TCP sockets around the Sans-I/O core.
 //!
 //! One task owns the core. Background tasks only move bytes: a UDP receiver, a TCP acceptor,

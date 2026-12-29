@@ -76,3 +76,14 @@ To check interop, start a Go node from `tools/interop` (`go run . -name go-a -bi
 | `testing/simulator.zig` | Deterministic cluster simulator |
 | `simulation_test.zig` | Scenario tests, including chaos with crashes, restarts, partitions and loss; invariants checked after every step |
 | `fuzz_test.zig` | Mutation fuzzing of every network decoder and of the core end to end |
+
+## License
+
+This project is licensed under the [Mozilla Public License 2.0](LICENSE). It is a port of
+[hashicorp/memberlist](https://github.com/hashicorp/memberlist) (MPL-2.0, Copyright IBM Corp.
+2013, 2026), and files containing ported code carry that notice in their headers.
+
+`src/lzw.zig` is a port of Go's `compress/lzw` and stays under the BSD-3-Clause license, with the
+Go Authors' copyright notice retained ([LICENSES/BSD-3-Clause-Go.txt](LICENSES/BSD-3-Clause-Go.txt)).
+
+See [NOTICE](NOTICE) for the full attribution.

@@ -1,3 +1,6 @@
+// Copyright The memberlist.zig Authors
+// SPDX-License-Identifier: MPL-2.0
+
 //! A deterministic cluster simulator: a virtual clock, a network that can delay, drop and
 //! partition packets, and an emulated TCP for streams. It drives `Memberlist` cores exactly as
 //! a real driver would, so scenario tests exercise the whole protocol without sockets.
