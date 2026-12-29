@@ -23,4 +23,15 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_unit_tests.step);
+
+    const node = b.addExecutable(.{
+        .name = "memberlist-node",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("examples/node.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "memberlist", .module = memberlist_module }},
+        }),
+    });
+    b.installArtifact(node);
 }
