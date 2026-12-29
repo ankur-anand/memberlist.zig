@@ -5,6 +5,7 @@ pub const constants = @import("constants.zig");
 pub const msgpack = @import("msgpack.zig");
 pub const messages = @import("messages.zig");
 pub const lzw = @import("lzw.zig");
+pub const security = @import("security.zig");
 pub const Address = @import("address.zig").Address;
 
 test {
@@ -12,5 +13,6 @@ test {
     _ = msgpack;
     _ = messages;
     _ = lzw;
+    _ = security;
     _ = @import("address.zig");
 }
