@@ -327,10 +327,14 @@ fn degraded_node(seed: u64, awareness_max_multiplier: u32) !struct { false_death
     }
     var false_deaths: u32 = 0;
     for (simulator.false_deaths_of[0..7]) |deaths| false_deaths += deaths;
-    // Every false death is refuted: once node 7 recovers, everyone sees everyone alive.
+    // Every false death of a healthy node is refuted: once node 7 recovers, the healthy nodes
+    // see each other alive. (Node 7 itself may stay dead to them until it rejoins, as in Go.)
     simulator.loss_out_ppm[7] = 0;
     simulator.run_for(30 * s);
-    try testing.expect(simulator.converged(.dead));
+    for (0..7) |observer| for (0..7) |subject| {
+        const view = simulator.state(@intCast(observer), @intCast(subject)).?;
+        try testing.expectEqual(@import("constants.zig").NodeState.alive, view.state);
+    };
     return .{ .false_deaths = false_deaths, .health_max = health_max };
 }
 
