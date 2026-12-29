@@ -11,6 +11,8 @@ pub fn build(b: *std.Build) void {
     });
 
     const build_options = b.addOptions();
+    build_options.addOption(u32, "fuzz_iterations", b.option(u32, "fuzz-iterations", "Mutations per fuzz target (default 3000)") orelse 3000);
+    build_options.addOption(u64, "fuzz_seed", b.option(u64, "fuzz-seed", "Seed for the mutation fuzzer") orelse 0x6d656d62);
     build_options.addOption(u32, "chaos_seeds", b.option(u32, "chaos-seeds", "Seeds for the chaos simulation (default 10)") orelse 10);
     memberlist_module.addOptions("build_options", build_options);
 

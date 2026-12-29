@@ -30,5 +30,6 @@ test {
     _ = stream;
     _ = core;
     _ = @import("simulation_test.zig");
+    _ = @import("fuzz_test.zig");
     _ = @import("address.zig");
 }
