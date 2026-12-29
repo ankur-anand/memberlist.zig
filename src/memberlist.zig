@@ -29,5 +29,6 @@ test {
     _ = fifo;
     _ = stream;
     _ = core;
+    _ = @import("simulation_test.zig");
     _ = @import("address.zig");
 }

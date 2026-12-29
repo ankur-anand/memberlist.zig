@@ -10,6 +10,10 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    const build_options = b.addOptions();
+    build_options.addOption(u32, "chaos_seeds", b.option(u32, "chaos-seeds", "Seeds for the chaos simulation (default 10)") orelse 10);
+    memberlist_module.addOptions("build_options", build_options);
+
     const unit_tests = b.addTest(.{ .root_module = memberlist_module });
     const run_unit_tests = b.addRunArtifact(unit_tests);
     // Golden vectors captured from HashiCorp's Go implementation are embedded from src/testing.
