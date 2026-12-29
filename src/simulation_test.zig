@@ -381,7 +381,7 @@ test "simulation: mixed protocol versions with encryption" {
     for (simulator.nodes) |node| try testing.expectEqual(@as(u64, 0), node.counters.packets_rejected);
 }
 
-fn refuse_node_3(_: *anyopaque, node: *const core.NodeView) bool {
+fn refuse_node_3(_: *anyopaque, node: *const core.Member) bool {
     return !std.mem.eql(u8, node.name(), "node-3");
 }
 

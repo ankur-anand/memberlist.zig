@@ -486,7 +486,7 @@ pub const Simulator = struct {
     }
 
     /// The state `observer` holds for `subject`, or null when it does not know it.
-    pub fn state(simulator: *Simulator, observer: u32, subject: u32) ?core.NodeView {
+    pub fn state(simulator: *Simulator, observer: u32, subject: u32) ?core.Member {
         const view = simulator.nodes[observer].find_member(simulator.name(subject)) orelse return null;
         return view.*;
     }

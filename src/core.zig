@@ -40,8 +40,8 @@ const Address = @import("address.zig").Address;
 const MessageType = constants.MessageType;
 const NodeState = constants.NodeState;
 const Members = members_module.Members;
-const Member = members_module.Member;
-pub const NodeView = members_module.NodeView;
+const Record = members_module.Record;
+pub const Member = members_module.Member;
 const BroadcastQueue = broadcast_queue.BroadcastQueue;
 const Notify = broadcast_queue.Notify;
 
@@ -78,7 +78,7 @@ test printable {
 /// A synchronous admission check for members announced alive (Go's `AliveDelegate`).
 pub const AliveFilter = struct {
     context: *anyopaque,
-    allow: *const fn (context: *anyopaque, node: *const NodeView) bool,
+    allow: *const fn (context: *anyopaque, node: *const Member) bool,
 };
 
 pub const Options = struct {
@@ -193,13 +193,13 @@ pub const OutPacket = struct {
 };
 
 pub const Event = union(enum) {
-    member_joined: *const NodeView,
-    member_left: *const NodeView,
-    member_updated: *const NodeView,
-    member_conflict: struct { existing: *const NodeView, other: Address },
+    member_joined: *const Member,
+    member_left: *const Member,
+    member_updated: *const Member,
+    member_conflict: struct { existing: *const Member, other: Address },
     user_message: []const u8,
     remote_state: struct { state: []const u8, join: bool },
-    ping_completed: struct { seq_no: u32, node: *const NodeView, rtt_ns: u64, payload: []const u8 },
+    ping_completed: struct { seq_no: u32, node: *const Member, rtt_ns: u64, payload: []const u8 },
     ping_failed: struct { seq_no: u32 },
     join_completed: struct { contacted: u32, attempted: u32 },
     leave_completed,
@@ -241,7 +241,7 @@ const EventKind = enum(u8) {
 
 const EventRecord = struct {
     kind: EventKind,
-    node: NodeView = .{},
+    node: Member = .{},
     address: Address = .{},
     payload_offset: u32 = 0,
     payload_size: u32 = 0,
@@ -261,7 +261,7 @@ const Probe = struct {
     phase: enum { direct, indirect } = .direct,
     seq_no: u32 = 0,
     /// A copy of the target as it was when the probe started (Go probes a copy too).
-    target: NodeView = .{},
+    target: Member = .{},
     sent_ns: u64 = 0,
     direct_deadline_ns: u64 = 0,
     deadline_ns: u64 = 0,
@@ -276,7 +276,7 @@ const UserPing = struct {
     seq_no: u32 = 0,
     sent_ns: u64 = 0,
     deadline_ns: u64 = 0,
-    node: NodeView = .{},
+    node: Member = .{},
 };
 
 /// An indirect probe this node relays for another node.
@@ -604,7 +604,7 @@ pub const Memberlist = struct {
             constants.encryption_overhead_unpadded;
     }
 
-    fn local_member(self: *Memberlist) *Member {
+    fn local_member(self: *Memberlist) *Record {
         return self.members.at(self.local_slot);
     }
 
@@ -784,12 +784,12 @@ pub const Memberlist = struct {
         return seq_no;
     }
 
-    pub fn find_member(self: *Memberlist, node_name: []const u8) ?*const NodeView {
+    pub fn find_member(self: *Memberlist, node_name: []const u8) ?*const Member {
         const slot = self.members.get(node_name) orelse return null;
         return &self.members.at(slot).view;
     }
 
-    pub fn local_node(self: *Memberlist) *const NodeView {
+    pub fn local_node(self: *Memberlist) *const Member {
         return &self.local_member().view;
     }
 
@@ -811,7 +811,7 @@ pub const Memberlist = struct {
         members: *Members,
         index: u32 = 0,
 
-        pub fn next(iterator: *MemberIterator) ?*const NodeView {
+        pub fn next(iterator: *MemberIterator) ?*const Member {
             if (iterator.index >= iterator.members.order_count) return null;
             defer iterator.index += 1;
             return &iterator.members.at(iterator.members.order[iterator.index]).view;
@@ -1232,7 +1232,7 @@ pub const Memberlist = struct {
                 self.counters.members_refused += 1;
                 return false;
             }
-            var view: NodeView = .{
+            var view: Member = .{
                 .address = alive.address,
                 .incarnation = alive.incarnation,
                 .state = .alive,
@@ -1277,7 +1277,7 @@ pub const Memberlist = struct {
     }
 
     /// Answers an accusation against ourselves with a higher incarnation.
-    fn refute(self: *Memberlist, local: *Member, accused_incarnation: u32) void {
+    fn refute(self: *Memberlist, local: *Record, accused_incarnation: u32) void {
         var incarnation = self.next_incarnation();
         if (accused_incarnation >= incarnation) {
             self.incarnation +%= accused_incarnation - incarnation + 1;
@@ -1476,7 +1476,7 @@ pub const Memberlist = struct {
         if (now >= self.probe.deadline_ns) self.probe_finish_timeout(now);
     }
 
-    fn exclude_indirect(self: *Memberlist, member_: *const Member) bool {
+    fn exclude_indirect(self: *Memberlist, member_: *const Record) bool {
         return std.mem.eql(u8, member_.name(), self.name()) or
             std.mem.eql(u8, member_.name(), self.probe.target.name()) or
             member_.view.state != .alive;
@@ -1607,7 +1607,7 @@ pub const Memberlist = struct {
     // ---------------------------------------------------------------------------------------
     // Dissemination (Go's gossip, sendMsg, rawSendMsgPacket).
 
-    fn exclude_gossip(context: struct { self: *Memberlist, now: u64 }, member_: *const Member) bool {
+    fn exclude_gossip(context: struct { self: *Memberlist, now: u64 }, member_: *const Record) bool {
         const self = context.self;
         if (std.mem.eql(u8, member_.name(), self.name())) return true;
         return switch (member_.view.state) {
@@ -1727,7 +1727,7 @@ pub const Memberlist = struct {
     // ---------------------------------------------------------------------------------------
     // Anti-entropy (Go's pushPull, sendAndReceiveState, mergeState).
 
-    fn exclude_push_pull(self: *Memberlist, member_: *const Member) bool {
+    fn exclude_push_pull(self: *Memberlist, member_: *const Record) bool {
         return std.mem.eql(u8, member_.name(), self.name()) or member_.view.state != .alive;
     }
 
@@ -2173,12 +2173,12 @@ pub const Memberlist = struct {
         return record;
     }
 
-    fn emit_member(self: *Memberlist, kind: EventKind, view: *const NodeView) void {
+    fn emit_member(self: *Memberlist, kind: EventKind, view: *const Member) void {
         const record = self.event_push() orelse return;
         record.* = .{ .kind = kind, .node = view.* };
     }
 
-    fn emit_conflict(self: *Memberlist, existing: *const NodeView, other: Address) void {
+    fn emit_conflict(self: *Memberlist, existing: *const Member, other: Address) void {
         const record = self.event_push() orelse return;
         record.* = .{ .kind = .member_conflict, .node = existing.*, .address = other };
     }
@@ -2217,7 +2217,7 @@ pub const Memberlist = struct {
         return record;
     }
 
-    fn emit_ping_completed(self: *Memberlist, seq_no: u32, node: *const NodeView, rtt_ns: u64, payload: []const u8) void {
+    fn emit_ping_completed(self: *Memberlist, seq_no: u32, node: *const Member, rtt_ns: u64, payload: []const u8) void {
         const record = self.emit_payload(.ping_completed, payload, false) orelse return;
         record.node = node.*;
         record.value = rtt_ns;

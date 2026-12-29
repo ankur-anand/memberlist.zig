@@ -21,7 +21,7 @@ const Address = @import("address.zig").Address;
 const NodeState = constants.NodeState;
 
 /// A snapshot of a member as the application sees it.
-pub const NodeView = struct {
+pub const Member = struct {
     name_buffer: [constants.name_size_max]u8 = undefined,
     name_size: u16 = 0,
     meta_buffer: [constants.meta_size_max]u8 = undefined,
@@ -31,21 +31,21 @@ pub const NodeView = struct {
     state: NodeState = .dead,
     vsn: messages.Vsn = .{},
 
-    pub fn name(view: *const NodeView) []const u8 {
+    pub fn name(view: *const Member) []const u8 {
         return view.name_buffer[0..view.name_size];
     }
 
-    pub fn meta(view: *const NodeView) []const u8 {
+    pub fn meta(view: *const Member) []const u8 {
         return view.meta_buffer[0..view.meta_size];
     }
 
-    pub fn set_name(view: *NodeView, value: []const u8) void {
+    pub fn set_name(view: *Member, value: []const u8) void {
         assert(value.len <= constants.name_size_max);
         @memcpy(view.name_buffer[0..value.len], value);
         view.name_size = @intCast(value.len);
     }
 
-    pub fn set_meta(view: *NodeView, value: []const u8) void {
+    pub fn set_meta(view: *Member, value: []const u8) void {
         assert(value.len <= constants.meta_size_max);
         @memcpy(view.meta_buffer[0..value.len], value);
         view.meta_size = @intCast(value.len);
@@ -124,13 +124,13 @@ pub const Suspicion = struct {
     }
 };
 
-pub const Member = struct {
-    view: NodeView = .{},
+pub const Record = struct {
+    view: Member = .{},
     state_change_ns: u64 = 0,
     suspicion: Suspicion = .{},
     generation: u32 = 0,
 
-    pub fn name(member: *const Member) []const u8 {
+    pub fn name(member: *const Record) []const u8 {
         return member.view.name();
     }
 };
@@ -140,7 +140,7 @@ pub fn name_hash(name: []const u8) u64 {
 }
 
 pub const Members = struct {
-    slots: []Member,
+    slots: []Record,
     free: []u32,
     free_count: u32,
     /// Slot indexes in probe order (Go's `m.nodes`), including dead members not yet reaped.
@@ -161,7 +161,7 @@ pub const Members = struct {
             .sample = &.{},
         };
         errdefer members.deinit(gpa);
-        members.slots = try gpa.alloc(Member, slot_count);
+        members.slots = try gpa.alloc(Record, slot_count);
         members.free = try gpa.alloc(u32, slot_count);
         members.order = try gpa.alloc(u32, slot_count);
         members.sample = try gpa.alloc(u32, slot_count);
@@ -204,7 +204,7 @@ pub const Members = struct {
         return members.by_name.get(name);
     }
 
-    pub fn at(members: *Members, slot: u32) *Member {
+    pub fn at(members: *Members, slot: u32) *Record {
         assert(slot < members.slots.len);
         return &members.slots[slot];
     }
@@ -270,7 +270,7 @@ pub const Members = struct {
         k: u32,
         random: std.Random,
         context: anytype,
-        comptime exclude: fn (@TypeOf(context), *const Member) bool,
+        comptime exclude: fn (@TypeOf(context), *const Record) bool,
     ) []const u32 {
         const n = members.order_count;
         var selected: u32 = 0;
@@ -331,7 +331,7 @@ test "add, lookup, reap and reuse slots" {
     try testing.expect(members.at(e).generation != generation_b);
 }
 
-fn exclude_dead(_: void, member: *const Member) bool {
+fn exclude_dead(_: void, member: *const Record) bool {
     return member.view.state != .alive;
 }
 
