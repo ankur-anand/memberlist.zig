@@ -98,6 +98,10 @@ pub const Options = struct {
     /// Bytes for event payloads (user messages, remote state). 0 derives it.
     event_payload_size: u32 = 0,
     streams_max: u32 = 8,
+    /// Stream slots kept for connections peers open to us; the rest are for ours. Keeping
+    /// them apart stops a burst of joins from taking the slots our own probes and push/pulls
+    /// need, and lets a runtime stop accepting while every inbound slot is busy. 0 means half.
+    streams_inbound_max: u32 = 0,
     /// Largest stream message, which bounds push/pull. 0 derives it from `members_max`.
     stream_buffer_size: u32 = 0,
     /// Concurrent indirect probes relayed for other nodes.
@@ -425,6 +429,7 @@ pub const Memberlist = struct {
             .notify_queue = undefined,
             .local_state = &.{},
         };
+        self.options.streams_inbound_max = streams_inbound(options);
         @memcpy(self.name_buffer[0..options.name.len], options.name);
         self.options.name = self.name_buffer[0..options.name.len];
         @memcpy(self.label_buffer[0..options.label.len], options.label);
@@ -543,6 +548,9 @@ pub const Memberlist = struct {
         {
             return error.OptionsInvalid;
         }
+        if (options.streams_max < 2 or streams_inbound(options) >= options.streams_max) {
+            return error.OptionsInvalid;
+        }
         // Completions always fit, with room left for user messages and remote state.
         if (options.events_max < events_reserved(options) + 1) return error.OptionsInvalid;
         if (options.suspicion_mult < 2 or
@@ -561,6 +569,13 @@ pub const Memberlist = struct {
             return error.OptionsInvalid;
         }
         if (options.secret_key) |key| _ = try security.Key.init(key);
+    }
+
+    fn streams_inbound(options: Options) u32 {
+        return if (options.streams_inbound_max != 0)
+            options.streams_inbound_max
+        else
+            @max(1, options.streams_max / 2);
     }
 
     /// Event queue entries kept for completions, whose number is bounded by the requests that
@@ -1933,7 +1948,11 @@ pub const Memberlist = struct {
         peer: Address,
         now: u64,
     ) ?u32 {
-        for (self.streams, 0..) |*stream, index| {
+        // Inbound streams use the first slots, outbound ones the rest.
+        const inbound_max = self.options.streams_inbound_max;
+        const first: u32 = if (direction == .inbound) 0 else inbound_max;
+        const end: u32 = if (direction == .inbound) inbound_max else @intCast(self.streams.len);
+        for (self.streams[first..end], first..) |*stream, index| {
             if (stream.state != .free) continue;
             const generation = stream.generation +% 1;
             stream.* = .{
