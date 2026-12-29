@@ -46,7 +46,8 @@ const BroadcastQueue = broadcast_queue.BroadcastQueue;
 const Notify = broadcast_queue.Notify;
 
 const ns_per_ms = std.time.ns_per_ms;
-const pings_max = 16;
+/// User pings that can be in flight at once.
+pub const pings_max = 16;
 pub const ack_payload_size_max = constants.meta_size_max;
 
 /// Formats bytes from the network for logs: printable ASCII as is, anything else as \xNN,

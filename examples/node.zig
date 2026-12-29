@@ -12,8 +12,7 @@ const std = @import("std");
 const memberlist = @import("memberlist");
 
 const Address = memberlist.Address;
-const Memberlist = memberlist.Memberlist;
-const Driver = memberlist.driver.Driver;
+const Node = memberlist.Node;
 
 const Arguments = struct {
     name: []const u8 = "zig-node",
@@ -25,11 +24,6 @@ const Arguments = struct {
     run_for_s: ?u32 = null,
 };
 
-fn parse_address(text: []const u8) !Address {
-    const ip = try std.Io.net.IpAddress.parseLiteral(text);
-    return memberlist.driver.from_ip(ip);
-}
-
 fn parse_arguments(args: []const [:0]const u8, key_buffer: []u8) !Arguments {
     var result: Arguments = .{};
     var index: usize = 1;
@@ -40,9 +34,9 @@ fn parse_arguments(args: []const [:0]const u8, key_buffer: []u8) !Arguments {
         if (std.mem.eql(u8, flag, "--name")) {
             result.name = value;
         } else if (std.mem.eql(u8, flag, "--bind")) {
-            result.bind = try parse_address(value);
+            result.bind = try Address.parse(value);
         } else if (std.mem.eql(u8, flag, "--join")) {
-            result.join = try parse_address(value);
+            result.join = try Address.parse(value);
         } else if (std.mem.eql(u8, flag, "--key")) {
             result.key = try std.fmt.hexToBytes(key_buffer, value);
         } else if (std.mem.eql(u8, flag, "--label")) {
@@ -58,32 +52,15 @@ fn parse_arguments(args: []const [:0]const u8, key_buffer: []u8) !Arguments {
     return result;
 }
 
-fn print_event(context: ?*anyopaque, list: *Memberlist, event: memberlist.core.Event) void {
-    _ = context;
-    switch (event) {
-        .member_joined => |node| std.debug.print("joined {s} {f}\n", .{ node.name(), node.address }),
-        .member_left => |node| std.debug.print("left {s} ({s})\n", .{ node.name(), @tagName(node.state) }),
-        .member_updated => |node| std.debug.print("updated {s}\n", .{node.name()}),
-        .join_completed => |join| std.debug.print("join completed: {d}/{d}\n", .{ join.contacted, join.attempted }),
-        .leave_completed => std.debug.print("leave completed\n", .{}),
+/// Runs on its own thread, at its own pace, until the node stops.
+fn print_events(node: *Node) void {
+    while (node.next_event() catch return) |event| switch (event) {
+        .member_joined => |member| std.debug.print("joined {s} {f}\n", .{ member.name(), member.address }),
+        .member_left => |member| std.debug.print("left {s} ({s})\n", .{ member.name(), @tagName(member.state) }),
+        .member_updated => |member| std.debug.print("updated {s}\n", .{member.name()}),
         .user_message => |bytes| std.debug.print("user message: {s}\n", .{bytes}),
         else => {},
-    }
-    _ = list;
-}
-
-fn schedule(io: std.Io, driver: *Driver, arguments: Arguments) void {
-    if (arguments.leave_after_s) |seconds| {
-        io.sleep(.fromSeconds(seconds), .awake) catch return;
-        driver.submit(.leave) catch return;
-        io.sleep(.fromSeconds(2), .awake) catch return;
-        driver.submit(.stop) catch return;
-        return;
-    }
-    if (arguments.run_for_s) |seconds| {
-        io.sleep(.fromSeconds(seconds), .awake) catch return;
-        driver.submit(.stop) catch return;
-    }
+    };
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -96,29 +73,46 @@ pub fn main(init: std.process.Init) !void {
     var seed: [32]u8 = undefined;
     try io.randomSecure(&seed);
 
-    const list = try gpa.create(Memberlist);
-    defer gpa.destroy(list);
-    try list.init(gpa, .{
-        .name = arguments.name,
-        .advertise = arguments.bind,
-        .seed = seed,
-        .secret_key = arguments.key,
-        .label = arguments.label,
-        .members_max = 256,
+    const node = try gpa.create(Node);
+    defer gpa.destroy(node);
+    try node.init(io, gpa, .{
+        .bind = arguments.bind,
+        .memberlist = .{
+            .name = arguments.name,
+            .advertise = arguments.bind,
+            .seed = seed,
+            .secret_key = arguments.key,
+            .label = arguments.label,
+            .members_max = 256,
+        },
     });
-    defer list.deinit();
+    defer node.deinit();
+    try node.start();
 
-    var driver: Driver = undefined;
-    try driver.init(io, gpa, list, .{ .on_event = print_event }, .{ .bind = arguments.bind });
-    defer driver.deinit();
+    var printer = try io.concurrent(print_events, .{node});
+    if (arguments.join) |seed_address| {
+        const contacted = try node.join(&.{seed_address});
+        std.debug.print("join completed: {d}/1\n", .{contacted});
+    }
 
-    var scheduler = try io.concurrent(schedule, .{ io, &driver, arguments });
-    defer scheduler.cancel(io);
-    const seeds: []const Address = if (arguments.join) |*address| address[0..1] else &.{};
-    try driver.run(seeds);
+    if (arguments.leave_after_s) |seconds| {
+        try io.sleep(.fromSeconds(seconds), .awake);
+        node.leave(5_000) catch |err| std.debug.print("leave: {s}\n", .{@errorName(err)});
+        std.debug.print("leave completed\n", .{});
+    } else if (arguments.run_for_s) |seconds| {
+        try io.sleep(.fromSeconds(seconds), .awake);
+    } else {
+        // Run until killed.
+        while (true) try io.sleep(.fromSeconds(3600), .awake);
+    }
 
-    var members = list.members_iterator();
+    var buffer: [256]memberlist.Member = undefined;
+    const members = try node.members(&buffer);
     std.debug.print("final members:", .{});
-    while (members.next()) |node| std.debug.print(" {s}={s}", .{ node.name(), @tagName(node.state) });
+    for (members) |member| std.debug.print(" {s}={s}", .{ member.name(), @tagName(member.state) });
     std.debug.print("\n", .{});
+
+    // Stop first, so the printer sees the end of the events, then wait for it.
+    node.stop();
+    printer.await(io);
 }

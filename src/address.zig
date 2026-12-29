@@ -43,6 +43,15 @@ pub const Address = struct {
     }
 
     /// The IP bytes as they go on the wire: 4 bytes for IPv4, 16 for IPv6.
+    /// Parses "1.2.3.4:7946" or "[::1]:7946".
+    pub fn parse(text: []const u8) error{AddressInvalid}!Address {
+        const ip = std.Io.net.IpAddress.parseLiteral(text) catch return error.AddressInvalid;
+        return switch (ip) {
+            .ip4 => |v4| Address.ip4(v4.bytes, v4.port),
+            .ip6 => |v6| Address.from_wire(&v6.bytes, v6.port).?,
+        };
+    }
+
     pub fn ip_bytes(address: *const Address) []const u8 {
         return switch (address.family) {
             .ip4 => address.ip[0..4],
@@ -96,4 +105,12 @@ test "from_wire rejects bad lengths and keeps ipv6" {
     const address = Address.from_wire(&loopback, 1).?;
     try testing.expectEqual(Address.Family.ip6, address.family);
     try testing.expect(!address.eql(Address.ip4(.{ 0, 0, 0, 1 }, 1)));
+}
+
+test "parse" {
+    try testing.expect((try Address.parse("10.0.0.5:7946")).eql(Address.ip4(.{ 10, 0, 0, 5 }, 7946)));
+    var loopback: [16]u8 = @splat(0);
+    loopback[15] = 1;
+    try testing.expect((try Address.parse("[::1]:7947")).eql(Address.ip6(loopback, 7947)));
+    try testing.expectError(error.AddressInvalid, Address.parse("nope"));
 }
